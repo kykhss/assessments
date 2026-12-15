@@ -362,13 +362,24 @@
     <div id="takeSuccessBox" class="card border-0 shadow-sm mt-5 rounded-4 d-none">
       <div class="card-body text-center p-4 p-md-5">
         <div class="text-success mb-3"><i class="bi bi-check-circle-fill" style="font-size:4rem;"></i></div>
-        <h3 class="fw-bold">Thank you!</h3>
-        <p class="text-muted"><strong id="resStudentName"></strong>, your answers are saved.</p>
+        <h3 class="fw-bold" id="takeSuccessHeading">Thank you!</h3>
+        <p class="text-muted" id="takeSuccessSub"><strong id="resStudentName"></strong>, your answers are saved.</p>
+        <div id="alreadyAttendedNotice" class="alert alert-warning text-start small rounded-3 d-none">
+          <i class="bi bi-lock-fill me-1"></i><strong>Already Attended:</strong> You have already submitted this assessment. Previous answers are locked and cannot be changed.
+        </div>
         <div id="instantResultPanel" class="mt-4 p-4 bg-light rounded-4 text-start d-none">
           <h6 class="fw-bold text-primary mb-3"><i class="bi bi-bar-chart-fill me-2"></i>Your result</h6>
           <div class="mb-2"><strong>Top areas:</strong> <span class="badge bg-primary fs-6" id="resTopTraits"></span></div>
           <div class="mb-3"><strong>Total score:</strong> <span id="resTotalScore" class="fw-bold"></span></div>
           <div id="resCategoryBars" class="row g-2"></div>
+        </div>
+        <div id="submittedAnswersReview" class="mt-4 text-start d-none">
+          <h6 class="fw-bold text-secondary mb-2"><i class="bi bi-list-check me-2"></i>Your Submitted Answers</h6>
+          <div class="table-responsive border rounded-3 bg-white">
+            <table class="table table-sm table-bordered align-middle mb-0">
+              <tbody id="submittedAnswersBody"></tbody>
+            </table>
+          </div>
         </div>
         <button class="btn btn-outline-primary mt-4" onclick="retakeCurrentAssessment()"><i class="bi bi-arrow-repeat me-1"></i>Another person answer</button>
       </div>
@@ -1016,6 +1027,31 @@
       </div>`;
     }).join('');
   }
+  function setScale(i, v){ const s = SCALES[v]; if (s) { W.qs[i].minScale = s[0]; W.qs[i].maxScale = s[1]; } }
+
+  function validateQuestions(){
+    let first = null;
+    W.qs.forEach(q => {
+      const bad = !q.text.trim() || (q.type === 'mcq' && (q.options || []).filter(o => o.label.trim()).length < 2);
+      const el = document.getElementById('qb_' + q.id); if (el) el.classList.toggle('bad', bad);
+      if (bad && !first) first = el;
+    });
+    return first;
+  }
+
+  function wizGo(d){
+    if (d > 0) {
+      if (W.step === 1 && !W.title.trim()) { toast('Please type a quiz title', 'warning'); document.getElementById('wTitle').focus(); return; }
+      if (W.step === 2) {
+        if (W.qs.some(q => q._uploading)) { toast('Please wait for diagram upload to finish', 'warning'); return; }
+        if (!W.qs.length) { toast('Add at least one question', 'warning'); return; }
+        const bad = validateQuestions();
+        if (bad) { toast('Fill in the red questions (text, and 2+ options for choices)', 'warning'); bad.scrollIntoView({behavior:'smooth', block:'center'}); return; }
+      }
+    }
+    W.step += d; renderWizard();
+  }
+
   function canonicalQuestion(q){
     const copy = clone(q);
     delete copy._uploading;
@@ -1507,12 +1543,28 @@
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Checking...';
     try {
       let stu = null;
+      let existingResponse = null;
       if (getGasUrl()) {
-        const res = await api('verifyStudent', { adNumber, password });
+        const res = await api('verifyStudent', { adNumber, password, assessmentId: currentTakeAsm ? currentTakeAsm.id : '' });
         stu = res.student;
+        if (res.alreadyAttended && res.existingResponse) {
+          existingResponse = res.existingResponse;
+        }
       } else {
         stu = { adNumber, name: 'Student ' + adNumber, className: '8 C', gender: '' };
+        const expectedId = `${adNumber.replace(/[^A-Za-z0-9_-]/g, '')}-${currentTakeAsm ? currentTakeAsm.id : ''}`.toLowerCase();
+        existingResponse = getResponses().find(r =>
+          String(r.responseId || '').toLowerCase() === expectedId ||
+          (String(r.adNumber || '').trim().toLowerCase() === adNumber.toLowerCase() && r.assessmentId === (currentTakeAsm && currentTakeAsm.id))
+        ) || null;
       }
+
+      if (existingResponse) {
+        showSubmittedSummary(existingResponse, true);
+        toast('You have already attended this assessment.', 'info');
+        return;
+      }
+
       verifiedStudentSession = { ...stu, password };
       profName.value = stu.name || '';
       profClass.value = stu.className || [stu.cls, stu.div].filter(Boolean).join(' ');
@@ -1528,10 +1580,13 @@
         }
       }
 
-      const yr = Number(password);
+      const dobStr = String(stu.dob || '').trim();
+      const dobYrMatch = dobStr.match(/(19\d{2}|20\d{2})/);
+      const yr = dobYrMatch ? Number(dobYrMatch[1]) : Number(password);
       const curYr = new Date().getFullYear();
-      if (yr >= 1990 && yr <= curYr - 4 && !profAge.value) {
+      if (yr >= 1990 && yr <= curYr - 4) {
         profAge.value = curYr - yr;
+        profAge.disabled = true;
       }
 
       document.getElementById('stuAdNumber').readOnly = true;
@@ -1549,6 +1604,48 @@
       btn.disabled = false;
       btn.innerHTML = '<i class="bi bi-shield-check me-1"></i>Verify Student';
     }
+  }
+
+  function showSubmittedSummary(rec, alreadyAttended = false){
+    document.getElementById('takeFormWrapper').classList.add('d-none');
+    document.getElementById('progressHeader').classList.add('d-none');
+
+    document.getElementById('takeSuccessHeading').textContent = alreadyAttended ? 'Already Attended' : 'Thank you!';
+    document.getElementById('takeSuccessSub').innerHTML = alreadyAttended
+      ? `<strong>${escapeHtml(rec.name)}</strong> (${escapeHtml(rec.className || '')}${rec.adNumber ? ' • Ad. No: ' + escapeHtml(rec.adNumber) : ''}), submitted on <b>${escapeHtml((rec.date || (rec.timestamp || '').slice(0, 10)))}</b>.`
+      : `<strong>${escapeHtml(rec.name)}</strong>, your answers are saved.`;
+    document.getElementById('alreadyAttendedNotice').classList.toggle('d-none', !alreadyAttended);
+
+    const panel = document.getElementById('instantResultPanel');
+    if (currentTakeAsm && currentTakeAsm.showInstantResult) {
+      const names = {}; (currentTakeAsm.categories || []).forEach(c => names[c.code] = c.name);
+      panel.classList.remove('d-none');
+      resTopTraits.textContent = rec.topTraits || 'N/A';
+      resTotalScore.textContent = rec.totalScore ?? 0;
+      resCategoryBars.innerHTML = Object.entries(rec.categoryScores || {}).map(([c,s]) => `<div class="col-6 col-md-4"><div class="p-2 bg-white border rounded-3"><div class="small text-muted fw-bold">${escapeHtml(c)} ${escapeHtml(names[c] || '')}</div><div class="fs-5 fw-bold text-primary">${s}</div></div></div>`).join('');
+    } else {
+      panel.classList.add('d-none');
+    }
+
+    const reviewWrap = document.getElementById('submittedAnswersReview');
+    const reviewBody = document.getElementById('submittedAnswersBody');
+    if (alreadyAttended && currentTakeAsm && Array.isArray(currentTakeAsm.questions)) {
+      reviewWrap.classList.remove('d-none');
+      reviewBody.innerHTML = currentTakeAsm.questions.map((q, j) => {
+        const rawAns = (rec.answers || {})[q.id] ?? '-';
+        let ansHtml = escapeHtml(rawAns);
+        if (q.type === 'image' && rawAns && rawAns !== '-') {
+          const ansThumb = `https://drive.google.com/thumbnail?id=${encodeURIComponent(rawAns)}&sz=w300`;
+          ansHtml = `<img src="${ansThumb}" alt="Uploaded answer" style="max-height:80px;border-radius:.4rem;border:1px solid #cbd5e1;" onerror="this.style.display='none'">`;
+        }
+        return `<tr><td class="small" style="white-space:pre-line">${j + 1}. ${escapeHtml(q.text)}</td><td class="fw-bold text-primary">${ansHtml}</td></tr>`;
+      }).join('');
+    } else {
+      reviewWrap.classList.add('d-none');
+    }
+
+    document.getElementById('takeSuccessBox').classList.remove('d-none');
+    window.scrollTo({ top:0, behavior:'smooth' });
   }
 
   function updateTakeProgress(){
@@ -1601,7 +1698,11 @@
       else { const c = document.querySelector(`[name="q_${q.id}"]:checked`); answers[q.id] = c ? c.value : ''; }
     });
     const calc = calculateScores(currentTakeAsm, answers);
-    const rec = { responseId:'RSP-' + Date.now(), assessmentId:currentTakeAsm.id, timestamp:new Date().toISOString(),
+    const cleanAd = verifiedStudentSession && verifiedStudentSession.adNumber
+      ? String(verifiedStudentSession.adNumber).replace(/[^A-Za-z0-9_-]/g, '')
+      : '';
+    const uniqueResponseId = cleanAd ? `${cleanAd}-${currentTakeAsm.id}` : ('RSP-' + Date.now());
+    const rec = { responseId: uniqueResponseId, assessmentId:currentTakeAsm.id, timestamp:new Date().toISOString(),
       adNumber: verifiedStudentSession ? verifiedStudentSession.adNumber : '',
       studentPassword: verifiedStudentSession ? verifiedStudentSession.password : '',
       name:profName.value.trim(), age:profAge.value, gender:profGender.value, className:profClass.value.trim(), date:profDate.value,
@@ -1611,22 +1712,27 @@
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Sending...';
     try {
       if (getGasUrl()) await api('submitResponse', rec);
-      else { const all = getResponses(); all.unshift(rec); setResponses(all); }
+      else {
+        const all = getResponses();
+        if (cleanAd && all.some(x => String(x.responseId || '').toLowerCase() === uniqueResponseId.toLowerCase())) {
+          throw new Error('ALREADY_ATTENDED');
+        }
+        all.unshift(rec);
+        setResponses(all);
+      }
     } catch (err) {
+      btn.disabled = false; btn.innerHTML = '<i class="bi bi-check2-circle me-2"></i>Submit';
+      if (err.message === 'ALREADY_ATTENDED') {
+        toast('You have already submitted this quiz. Showing your saved record.', 'warning');
+        verifyStudentIdentity();
+        return;
+      }
       toast('Not sent: ' + err.message + ' — please try again', 'danger');
-      btn.disabled = false; btn.innerHTML = '<i class="bi bi-check2-circle me-2"></i>Submit'; return;
+      return;
     }
     btn.disabled = false; btn.innerHTML = '<i class="bi bi-check2-circle me-2"></i>Submit';
 
-    document.getElementById('takeFormWrapper').classList.add('d-none'); document.getElementById('progressHeader').classList.add('d-none');
-    resStudentName.textContent = rec.name;
-    const panel = document.getElementById('instantResultPanel');
-    if (currentTakeAsm.showInstantResult) {
-      const names = {}; (currentTakeAsm.categories || []).forEach(c => names[c.code] = c.name);
-      panel.classList.remove('d-none'); resTopTraits.textContent = calc.topTraits || 'N/A'; resTotalScore.textContent = calc.totalScore;
-      resCategoryBars.innerHTML = Object.entries(calc.categoryScores).map(([c,s]) => `<div class="col-6 col-md-4"><div class="p-2 bg-white border rounded-3"><div class="small text-muted fw-bold">${escapeHtml(c)} ${escapeHtml(names[c] || '')}</div><div class="fs-5 fw-bold text-primary">${s}</div></div></div>`).join('');
-    } else panel.classList.add('d-none');
-    document.getElementById('takeSuccessBox').classList.remove('d-none'); window.scrollTo({ top:0, behavior:'smooth' });
+    showSubmittedSummary(rec, false);
   });
 
   function retakeCurrentAssessment(){ if (currentTakeAsm) openTakeAssessment(currentTakeAsm.id); }
