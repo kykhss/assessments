@@ -770,7 +770,8 @@
     rating: { icon:'bi-star-fill', en:'Star rating' },
     yesno:  { icon:'bi-toggle-on', en:'Yes / No' },
     mcq:    { icon:'bi-list-ul', en:'Choose one' },
-    text:   { icon:'bi-input-cursor-text', en:'Written answer' }
+    text:   { icon:'bi-input-cursor-text', en:'Written answer' },
+    image:  { icon:'bi-camera-fill', en:'Upload image' }
   };
   const SCALES = { '0-4':[0,4], '1-5':[1,5], '1-10':[1,10] };
 
@@ -779,15 +780,30 @@
   function openBuilder(asm){
     document.getElementById('viewBuilder').classList.remove('d-none');
     if (asm) {
+      const origCats = clone(asm.categories && asm.categories.length ? asm.categories : [{code:'GEN',name:'Total Score'}]);
+      const origQs = clone(asm.questions || []);
       W = { step:1, editing:true, id:asm.id, title:asm.title, desc:asm.description || '', show:!!asm.showInstantResult,
             requireStudentLogin: asm.requireStudentLogin !== false, status:asm.status, createdAt:asm.createdAt,
-            cats: clone(asm.categories && asm.categories.length ? asm.categories : [{code:'GEN',name:'Total Score'}]), qs: clone(asm.questions || []), tpl:'' };
+            cats: origCats, qs: origQs, tpl:'',
+            originalSnapshot: {
+              title: asm.title,
+              desc: asm.description || '',
+              show: !!asm.showInstantResult,
+              requireStudentLogin: asm.requireStudentLogin !== false,
+              status: asm.status || 'Active',
+              cats: clone(origCats),
+              qs: clone(origQs)
+            } };
     } else {
-      W = { step:1, editing:false, id:'', title:'', desc:'', show:true, requireStudentLogin:true, status:'Active', createdAt:'', cats:[{code:'GEN',name:'Total Score'}], qs:[], tpl:'' };
+      W = { step:1, editing:false, id:'', title:'', desc:'', show:true, requireStudentLogin:true, status:'Active', createdAt:'', cats:[{code:'GEN',name:'Total Score'}], qs:[], tpl:'', originalSnapshot: null };
     }
     renderWizard();
   }
-  function cancelWizard(){ if (!W || (!W.qs.length && !W.title) || confirm('Leave without saving?')) navigate('admin'); }
+  function cancelWizard(){
+    if (!W) { navigate('admin'); return; }
+    if (W.editing && !computeWizardDelta()) { navigate('admin'); return; }
+    if ((!W.qs.length && !W.title) || confirm('Leave without saving?')) navigate('admin');
+  }
 
   function renderWizard(){
     document.getElementById('builderHeading').textContent = W.editing ? 'Edit Quiz' : 'Create New Quiz';
@@ -894,7 +910,7 @@
     if (type === 'rating') Object.assign(q, { minScale:1, maxScale:5, minLabel:'Disagree', maxLabel:'Agree' });
     if (type === 'yesno') Object.assign(q, { yesPoints:1, noPoints:0 });
     if (type === 'mcq') q.options = [{label:'Option 1',points:1},{label:'Option 2',points:0}];
-    if (type === 'text') q.category = '';
+    if (type === 'text' || type === 'image') q.category = '';
     W.qs.push(q); renderWizQuestions();
     setTimeout(() => { const t = document.querySelector('#wizQs .q-builder-item:last-child textarea'); if (t) { t.scrollIntoView({behavior:'smooth', block:'center'}); t.focus(); } }, 50);
   }
@@ -902,13 +918,38 @@
   function dupQuestion(i){ const c = clone(W.qs[i]); c.id = uid(); W.qs.splice(i + 1, 0, c); renderWizQuestions(); }
   function delQuestion(i){ W.qs.splice(i,1); renderWizQuestions(); }
 
+  function changeQuestionType(i, newType){
+    const q = W.qs[i];
+    if (!q || q.type === newType) return;
+    q.type = newType;
+    if (newType === 'rating') {
+      q.minScale = q.minScale ?? 1;
+      q.maxScale = q.maxScale ?? 5;
+      q.minLabel = q.minLabel ?? 'Disagree';
+      q.maxLabel = q.maxLabel ?? 'Agree';
+      if (!q.category && W.cats.length) q.category = W.cats[0].code;
+    } else if (newType === 'yesno') {
+      q.yesPoints = q.yesPoints ?? 1;
+      q.noPoints = q.noPoints ?? 0;
+      if (!q.category && W.cats.length) q.category = W.cats[0].code;
+    } else if (newType === 'mcq') {
+      if (!Array.isArray(q.options) || q.options.length < 2) {
+        q.options = [{label:'Option 1',points:1},{label:'Option 2',points:0}];
+      }
+      if (!q.category && W.cats.length) q.category = W.cats[0].code;
+    } else if (newType === 'text' || newType === 'image') {
+      q.category = '';
+    }
+    renderWizQuestions();
+  }
+
   function renderWizQuestions(){
     renderWizCats();
     const box = document.getElementById('wizQs'); if (!box) return;
     if (!W.qs.length) { box.innerHTML = `<div class="text-center text-muted py-4 bg-white rounded-3 border">No questions yet. Tap a button above to add one.</div>`; return; }
     const multiCat = W.cats.length > 1;
     box.innerHTML = W.qs.map((q,i) => {
-      const t = QTYPES[q.type] || QTYPES.text; let extra = '';
+      let extra = '';
       if (q.type === 'rating') {
         const cur = Object.keys(SCALES).find(k => SCALES[k][0] === q.minScale && SCALES[k][1] === q.maxScale) || '';
         extra = `<div class="row g-2 mt-1">
@@ -925,6 +966,8 @@
             <span class="input-group-text">Marks</span><input type="number" class="form-control" style="max-width:80px" value="${o.points ?? 0}" oninput="W.qs[${i}].options[${j}].points=Number(this.value)">
             <button class="btn btn-outline-danger" ${(q.options || []).length < 3 ? 'disabled' : ''} onclick="W.qs[${i}].options.splice(${j},1);renderWizQuestions()"><i class="bi bi-x"></i></button></div>`).join('')}
           <button class="btn btn-sm btn-link p-0" onclick="W.qs[${i}].options.push({label:'New option',points:0});renderWizQuestions()">+ Add option</button></div>`;
+      } else if (q.type === 'image') {
+        extra = `<div class="mt-2 small text-primary fw-semibold"><i class="bi bi-camera me-1"></i>Students can take a photo with camera or upload an image (&lt; 3 MB). Saved as <code>AdNumber_AssessmentID_QuestionID</code>.</div>`;
       }
 
       const imgUrl = getQuestionImageUrl(q);
@@ -948,12 +991,18 @@
           ${imgUrl ? `<div class="mt-2"><img src="${escapeHtml(imgUrl)}" alt="Question diagram" class="q-diagram-preview" onerror="handleDriveImgFallback(this, '${escapeHtml(q.image_id || '')}')"></div>` : ''}
         </div>`;
 
-      const cat = (multiCat && q.type !== 'text') ? `<select class="form-select form-select-sm" style="width:auto" onchange="W.qs[${i}].category=this.value">${W.cats.map(c => `<option value="${escapeHtml(c.code)}" ${q.category === c.code ? 'selected' : ''}>${escapeHtml(c.code)} ${escapeHtml(c.name)}</option>`).join('')}</select>` : '';
+      const typeSelect = `<select class="form-select form-select-sm fw-semibold text-primary border-primary-subtle" style="width:auto;min-height:36px;" title="Change question type" onchange="changeQuestionType(${i}, this.value)">
+        ${Object.entries(QTYPES).map(([k, info]) => `<option value="${k}" ${q.type === k ? 'selected' : ''}>${info.en}</option>`).join('')}
+      </select>`;
+      const cat = (multiCat && q.type !== 'text' && q.type !== 'image') ? `<select class="form-select form-select-sm" style="width:auto;min-height:36px;" onchange="W.qs[${i}].category=this.value">${W.cats.map(c => `<option value="${escapeHtml(c.code)}" ${q.category === c.code ? 'selected' : ''}>${escapeHtml(c.code)} ${escapeHtml(c.name)}</option>`).join('')}</select>` : '';
       return `
       <div class="q-builder-item" id="qb_${q.id}">
         <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-          <span class="badge bg-dark fs-6">${i + 1}</span><span class="fw-semibold text-secondary"><i class="bi ${t.icon} me-1"></i>${t.en}</span>
-          <div class="d-flex gap-1 align-items-center ms-auto">
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="badge bg-dark fs-6">${i + 1}</span>
+            ${typeSelect}
+          </div>
+          <div class="d-flex gap-1 align-items-center ms-auto flex-wrap">
             ${cat}
             <button class="btn btn-sm btn-outline-secondary" title="Move up" onclick="moveQuestion(${i},-1)" ${i === 0 ? 'disabled' : ''}><i class="bi bi-arrow-up"></i></button>
             <button class="btn btn-sm btn-outline-secondary" title="Move down" onclick="moveQuestion(${i},1)" ${i === W.qs.length - 1 ? 'disabled' : ''}><i class="bi bi-arrow-down"></i></button>
@@ -967,34 +1016,55 @@
       </div>`;
     }).join('');
   }
-  function setScale(i, v){ const s = SCALES[v]; if (s) { W.qs[i].minScale = s[0]; W.qs[i].maxScale = s[1]; } }
-
-  function validateQuestions(){
-    let first = null;
-    W.qs.forEach(q => {
-      const bad = !q.text.trim() || (q.type === 'mcq' && (q.options || []).filter(o => o.label.trim()).length < 2);
-      const el = document.getElementById('qb_' + q.id); if (el) el.classList.toggle('bad', bad);
-      if (bad && !first) first = el;
-    });
-    return first;
+  function canonicalQuestion(q){
+    const copy = clone(q);
+    delete copy._uploading;
+    delete copy._previewDataUrl;
+    return copy;
   }
 
-  function wizGo(d){
-    if (d > 0) {
-      if (W.step === 1 && !W.title.trim()) { toast('Please type a quiz title', 'warning'); document.getElementById('wTitle').focus(); return; }
-      if (W.step === 2) {
-        if (W.qs.some(q => q._uploading)) { toast('Please wait for diagram upload to finish', 'warning'); return; }
-        if (!W.qs.length) { toast('Add at least one question', 'warning'); return; }
-        const bad = validateQuestions();
-        if (bad) { toast('Fill in the red questions (text, and 2+ options for choices)', 'warning'); bad.scrollIntoView({behavior:'smooth', block:'center'}); return; }
+  function computeWizardDelta(cleanQuestions){
+    if (!W || !W.editing || !W.originalSnapshot) return null;
+    const orig = W.originalSnapshot;
+    const currentCats = W.cats.filter(c => c.code);
+    const qs = cleanQuestions || W.qs.map(canonicalQuestion);
+
+    const metaChanged =
+      W.title.trim() !== orig.title ||
+      W.desc.trim() !== orig.desc ||
+      !!W.show !== !!orig.show ||
+      (W.requireStudentLogin !== false) !== (orig.requireStudentLogin !== false) ||
+      (W.status || 'Active') !== orig.status ||
+      JSON.stringify(currentCats) !== JSON.stringify(orig.cats);
+
+    const origMap = new Map(orig.qs.map((q, idx) => [q.id, { q: canonicalQuestion(q), order: idx + 1 }]));
+    const currIds = new Set(qs.map(q => q.id));
+
+    const deletedIds = orig.qs.filter(q => !currIds.has(q.id)).map(q => q.id);
+    const upsertedQuestions = [];
+    qs.forEach((q, idx) => {
+      const orderIndex = idx + 1;
+      const prev = origMap.get(q.id);
+      if (!prev || prev.order !== orderIndex || JSON.stringify(prev.q) !== JSON.stringify(q)) {
+        upsertedQuestions.push({ ...q, orderIndex });
       }
+    });
+
+    if (!metaChanged && !deletedIds.length && !upsertedQuestions.length) {
+      return null; // Nothing changed at all
     }
-    W.step += d; renderWizard();
+    return { metaChanged, deletedIds, upsertedQuestions, totalQuestions: qs.length };
   }
 
   function wizStep3(){
     const marks = W.qs.length;
     const diagramCount = W.qs.filter(q => q.image_id || q._previewDataUrl).length;
+    const delta = W.editing ? computeWizardDelta() : null;
+    const changeSummary = W.editing
+      ? (delta
+          ? `<div class="alert alert-success small"><i class="bi bi-lightning-charge-fill me-1"></i>Only your changes will be saved (${delta.upsertedQuestions.length} updated/new question${delta.upsertedQuestions.length === 1 ? '' : 's'}, ${delta.deletedIds.length} removed${delta.metaChanged ? ', settings updated' : ''}).</div>`
+          : `<div class="alert alert-secondary small"><i class="bi bi-check-circle me-1"></i>No changes detected — nothing needs to be re-uploaded.</div>`)
+      : '';
     return `
       <div class="card border-0 shadow-sm mb-3"><div class="card-body">
         <h4 class="fw-bold mb-1">${escapeHtml(W.title)}</h4>
@@ -1005,6 +1075,7 @@
         <span class="badge bg-dark me-1">${W.requireStudentLogin !== false ? 'Student Ad.No login' : 'Open entry'}</span>
         ${W.cats.length > 1 ? `<span class="badge bg-info text-dark">${W.cats.length} areas</span>` : ''}
       </div></div>
+      ${changeSummary}
       <div class="alert alert-info small"><i class="bi bi-eye me-1"></i>This is how students will see it. Press <b>${W.editing ? 'Save changes' : 'Save &amp; Share'}</b> when ready.</div>
       <div class="preview-wrap">${W.qs.map((q,i) => questionHtml(q, i, 'pv', true)).join('')}</div>`;
   }
@@ -1037,15 +1108,41 @@
         return copy;
       });
 
+      const delta = W.editing ? computeWizardDelta(cleanQuestions.map(canonicalQuestion)) : null;
+      if (W.editing && !delta) {
+        toast('No changes made — already up to date!', 'info');
+        navigate('admin');
+        return;
+      }
+
       const asm = { id, title:W.title.trim(), description:W.desc.trim(), showInstantResult:W.show,
                     requireStudentLogin: W.requireStudentLogin !== false, status:W.status || 'Active',
                     createdAt:W.createdAt || new Date().toISOString(), categories:W.cats.filter(c => c.code), questions:cleanQuestions };
 
-      if (getGasUrl()) await api('saveAssessment', asm);
+      if (getGasUrl()) {
+        if (W.editing && delta) {
+          await api('saveAssessmentDelta', {
+            id,
+            title: asm.title,
+            description: asm.description,
+            showInstantResult: asm.showInstantResult,
+            requireStudentLogin: asm.requireStudentLogin,
+            status: asm.status,
+            createdAt: asm.createdAt,
+            categories: asm.categories,
+            metaChanged: delta.metaChanged,
+            deletedIds: delta.deletedIds,
+            upsertedQuestions: delta.upsertedQuestions,
+            totalQuestions: delta.totalQuestions
+          });
+        } else {
+          await api('saveAssessment', asm);
+        }
+      }
       const list = getAssessments(), idx = list.findIndex(a => a.id === id);
       if (idx > -1) list[idx] = asm; else list.unshift(asm);
       setAssessments(list);
-      toast('Saved!', 'success');
+      toast(W.editing ? 'Changes saved!' : 'Saved!', 'success');
       const wasNew = !W.editing; navigate('admin');
       if (wasNew) setTimeout(() => openShareModal(id), 300);
     } catch (err) { toast(err.message, 'danger'); btn.disabled = false; }
@@ -1098,6 +1195,24 @@
       input = `<div class="mt-3 d-flex flex-column gap-2">${(q.options || []).map((o,j) => `
         <div class="form-check opt-row"><input class="form-check-input" type="radio" name="${nm}" id="${nm}_${j}" value="${escapeHtml(o.label)}" ${req} ${dis} ${on}>
         <label class="form-check-label w-100 fw-medium" style="cursor:pointer" for="${nm}_${j}">${escapeHtml(o.label)}</label></div>`).join('')}</div>`;
+    } else if (q.type === 'image') {
+      input = preview
+        ? `<div class="mt-3 p-3 border rounded-3 bg-light text-center text-muted small"><i class="bi bi-camera-fill fs-4 d-block mb-1 text-primary"></i>Student Camera / Image Upload (&lt; 3 MB)</div>`
+        : `<div class="mt-3 p-3 border rounded-4 bg-light" id="ansImgBox_${escapeHtml(q.id)}">
+            <input type="hidden" name="${nm}" id="ansImgVal_${escapeHtml(q.id)}">
+            <div class="d-flex flex-wrap gap-2 justify-content-center">
+              <label class="btn btn-primary fw-bold flex-fill mb-0" id="ansCamLbl_${escapeHtml(q.id)}">
+                <i class="bi bi-camera-fill me-2"></i>Take Photo
+                <input type="file" accept="image/*" capture="environment" class="d-none" onchange="handleStudentAnswerImage('${escapeHtml(q.id)}', this)">
+              </label>
+              <label class="btn btn-outline-primary fw-bold flex-fill mb-0" id="ansFileLbl_${escapeHtml(q.id)}">
+                <i class="bi bi-image me-2"></i>Choose File (&lt;3MB)
+                <input type="file" accept="image/*" class="d-none" onchange="handleStudentAnswerImage('${escapeHtml(q.id)}', this)">
+              </label>
+            </div>
+            <div id="ansImgStatus_${escapeHtml(q.id)}" class="small text-muted text-center mt-2">Max size: 3 MB</div>
+            <div id="ansImgPreview_${escapeHtml(q.id)}" class="text-center mt-2 d-none"></div>
+          </div>`;
     } else {
       input = `<div class="mt-3"><textarea class="form-control" name="${nm}" rows="2" placeholder="Write your answer" ${req} ${dis} ${preview ? '' : `oninput="handleTakeTextInput('${escapeHtml(q.id)}')"`}></textarea></div>`;
     }
@@ -1107,7 +1222,7 @@
 
   function isQuestionAnswered(q){
     if (!q) return false;
-    if (q.type === 'text') {
+    if (q.type === 'text' || q.type === 'image') {
       const el = document.querySelector(`[name="q_${q.id}"]`);
       return !!(el && el.value.trim());
     }
@@ -1244,6 +1359,88 @@
     goToTakeQuestion(currentTakeIdx, false);
   }
 
+  async function handleStudentAnswerImage(qid, input){
+    const file = input && input.files && input.files[0];
+    if (!file || !currentTakeAsm) return;
+    if (!file.type.startsWith('image/')) {
+      toast('Please select a valid image file.', 'warning');
+      input.value = '';
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      toast('Selected file is larger than 3 MB. Please choose a smaller image.', 'danger');
+      input.value = '';
+      return;
+    }
+
+    const needLogin = currentTakeAsm.requireStudentLogin !== false;
+    if (needLogin && !verifiedStudentSession) {
+      toast('Please verify your Admission Number first.', 'warning');
+      input.value = '';
+      document.getElementById('stuAdNumber').focus();
+      return;
+    }
+
+    const adNum = (verifiedStudentSession && verifiedStudentSession.adNumber) || document.getElementById('stuAdNumber').value.trim() || profName.value.trim().replace(/\s+/g, '_') || 'STUDENT';
+    const asmId = currentTakeAsm.id;
+    const statusEl = document.getElementById('ansImgStatus_' + qid);
+    const prevEl = document.getElementById('ansImgPreview_' + qid);
+    const valEl = document.getElementById('ansImgVal_' + qid);
+
+    if (statusEl) statusEl.innerHTML = '<span class="spinner-border spinner-border-sm text-primary me-1"></span>Uploading image...';
+
+    try {
+      const compressed = await compressImageFile(file, 1280, 0.85);
+      if (compressed.base64.length * 0.75 > 3 * 1024 * 1024) {
+        throw new Error('Image exceeds 3 MB limit.');
+      }
+      const ext = compressed.mime === 'image/png' ? 'png' : 'jpg';
+      const customName = `${adNum}_${asmId}_${qid}.${ext}`;
+      let savedFileId = '';
+
+      if (getGasUrl()) {
+        const res = await api('uploadAnswerImage', {
+          adNumber: adNum,
+          assessmentId: asmId,
+          questionId: qid,
+          file_base64: compressed.base64,
+          file_mime: compressed.mime,
+          file_name: customName
+        });
+        savedFileId = res.file_id || res.image_id || '';
+        if (!savedFileId) throw new Error('Server did not return file ID.');
+      } else {
+        savedFileId = 'LOCAL_' + customName;
+      }
+
+      if (valEl) valEl.value = savedFileId;
+      if (statusEl) statusEl.innerHTML = `<span class="text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>Uploaded: ${escapeHtml(customName)}</span>`;
+      if (prevEl) {
+        prevEl.classList.remove('d-none');
+        prevEl.innerHTML = `<img src="${compressed.dataUrl}" alt="Uploaded answer" class="q-student-diagram" style="max-height:200px;">`;
+      }
+
+      skippedQuestionIds.delete(qid);
+      const card = document.querySelector(`[data-qid="${qid}"]`);
+      if (card) card.classList.remove('missing');
+      updateTakeProgress();
+      renderTakeNavBar();
+      toast('Image uploaded!', 'success');
+
+      if (autoAdvanceTimer) clearTimeout(autoAdvanceTimer);
+      if (currentTakeIdx < currentTakeAsm.questions.length - 1) {
+        autoAdvanceTimer = setTimeout(() => goToTakeQuestion(currentTakeIdx + 1), 450);
+      } else {
+        goToTakeQuestion(currentTakeIdx, false);
+      }
+    } catch (err) {
+      if (statusEl) statusEl.innerHTML = `<span class="text-danger fw-semibold">${escapeHtml(err.message)}</span>`;
+      toast('Upload failed: ' + err.message, 'danger');
+    } finally {
+      input.value = '';
+    }
+  }
+
   async function openTakeAssessment(id){
     document.getElementById('viewTake').classList.remove('d-none');
     ['takeErrorBox','takeFormWrapper','takeSuccessBox'].forEach(x => document.getElementById(x).classList.add('d-none'));
@@ -1358,7 +1555,7 @@
     if (!currentTakeAsm) return;
     const qs = currentTakeAsm.questions; let n = 0;
     qs.forEach(q => {
-      if (q.type === 'text') { const el = document.querySelector(`[name="q_${q.id}"]`); if (el && el.value.trim()) n++; }
+      if (q.type === 'text' || q.type === 'image') { const el = document.querySelector(`[name="q_${q.id}"]`); if (el && el.value.trim()) n++; }
       else if (document.querySelector(`[name="q_${q.id}"]:checked`)) { n++; const c = document.querySelector(`[data-qid="${q.id}"]`); if (c) c.classList.remove('missing'); }
     });
     progressText.textContent = `${n} / ${qs.length} answered`;
@@ -1400,7 +1597,7 @@
 
     const answers = {};
     currentTakeAsm.questions.forEach(q => {
-      if (q.type === 'text') answers[q.id] = document.querySelector(`[name="q_${q.id}"]`).value.trim();
+      if (q.type === 'text' || q.type === 'image') answers[q.id] = document.querySelector(`[name="q_${q.id}"]`).value.trim();
       else { const c = document.querySelector(`[name="q_${q.id}"]:checked`); answers[q.id] = c ? c.value : ''; }
     });
     const calc = calculateScores(currentTakeAsm, answers);
@@ -1498,7 +1695,7 @@
     chartInstances.gender = new Chart(document.getElementById('chartGenderDoughnut'), { type:'doughnut',
       data: { labels:Object.keys(g), datasets:[{ data:Object.values(g), backgroundColor:['#3b82f6','#ec4899','#8b5cf6'] }] }, options:{ responsive:true, maintainAspectRatio:false } });
 
-    const sq = (currentReportAsm.questions || []).filter(q => q.type !== 'text').slice(0,15);
+    const sq = (currentReportAsm.questions || []).filter(q => q.type !== 'text' && q.type !== 'image').slice(0,15);
     const qAvg = sq.map(q => { let s = 0, c = 0; f.forEach(r => { const a = (r.answers || {})[q.id]; let p = 0;
       if (q.type === 'rating') p = Number(a); else if (q.type === 'yesno') p = a === 'Yes' ? (Number(q.yesPoints) || 1) : (Number(q.noPoints) || 0);
       else if (q.type === 'mcq') { const o = (q.options || []).find(o => o.label === a); p = o ? Number(o.points) : 0; }
@@ -1525,7 +1722,16 @@
     const rows = (currentReportAsm.questions || []).map((q,j) => {
       const imgUrl = getQuestionImageUrl(q);
       const imgTag = imgUrl ? `<div class="mt-1"><img src="${escapeHtml(imgUrl)}" alt="Diagram" style="max-height:90px;border-radius:.4rem;border:1px solid #e2e8f0;" onerror="handleDriveImgFallback(this, '${escapeHtml(q.image_id || '')}')"></div>` : '';
-      return `<tr><td class="small" style="white-space:pre-line">${j + 1}. ${escapeHtml(q.text)}${imgTag}</td><td class="fw-bold text-primary">${escapeHtml((r.answers || {})[q.id] ?? '-')}</td></tr>`;
+      const rawAns = (r.answers || {})[q.id] ?? '-';
+      let ansHtml = escapeHtml(rawAns);
+      if (q.type === 'image' && rawAns && rawAns !== '-') {
+        const ansThumb = `https://drive.google.com/thumbnail?id=${encodeURIComponent(rawAns)}&sz=w400`;
+        const ansLink = `https://drive.google.com/file/d/${encodeURIComponent(rawAns)}/view`;
+        ansHtml = `<a href="${ansLink}" target="_blank" rel="noopener" class="d-inline-block text-decoration-none">
+          <img src="${ansThumb}" alt="Student upload" style="max-height:90px;border-radius:.4rem;border:1px solid #cbd5e1;display:block;" onerror="this.style.display='none'">
+          <span class="small"><i class="bi bi-box-arrow-up-right me-1"></i>View image (${escapeHtml(rawAns)})</span></a>`;
+      }
+      return `<tr><td class="small" style="white-space:pre-line">${j + 1}. ${escapeHtml(q.text)}${imgTag}</td><td class="fw-bold text-primary">${ansHtml}</td></tr>`;
     }).join('');
     studentModalBody.innerHTML = `<div class="mb-3">${r.adNumber ? `<b>Ad. No:</b> ${escapeHtml(r.adNumber)} &nbsp; ` : ''}<b>Age:</b> ${escapeHtml(r.age)} &nbsp; <b>Gender:</b> ${escapeHtml(r.gender)} &nbsp; <b>Date:</b> ${escapeHtml(r.date)}</div>
       <div class="mb-3"><b>Total:</b> ${r.totalScore} &nbsp; <b>Top areas:</b> <span class="badge bg-primary">${escapeHtml(r.topTraits)}</span></div>
