@@ -92,6 +92,10 @@
     .q-builder-item.bad { border-color:#ef4444; }
     .addq-btn { text-align:left; justify-content:flex-start; padding:.7rem .9rem; line-height:1.25; }
     .preview-wrap { pointer-events:none; opacity:.95; }
+    .q-diagram-box { background:#f8fafc; border:1px dashed #cbd5e1; border-radius:.85rem; padding:.75rem; margin-top:.75rem; }
+    .q-diagram-preview { max-width:100%; max-height:220px; width:auto; height:auto; border-radius:.65rem; border:1px solid #dbe3ee; display:block; object-fit:contain; background:#fff; }
+    .q-student-diagram { max-width:100%; max-height:300px; width:auto; height:auto; border-radius:.75rem; border:1px solid #e2e8f0; display:block; margin:.75rem auto 0; object-fit:contain; background:#fff; }
+    .q-upload-label { min-height:42px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:.45rem; }
     #toasts { position:fixed; bottom:1rem; left:50%; transform:translateX(-50%); z-index:2000; display:flex; flex-direction:column; gap:.5rem; width:min(92vw,420px); }
     .table { --bs-table-color:var(--text-main); }
     .table thead th { white-space:nowrap; font-size:.9rem; }
@@ -150,6 +154,9 @@
       .q-builder-item .input-group { flex-wrap:wrap; }
       .q-builder-item .input-group > .form-control { min-width:0; }
       .q-builder-item .input-group > .input-group-text { flex:0 0 auto; }
+      .q-diagram-actions { width:100%; }
+      .q-diagram-actions .btn, .q-diagram-actions .q-upload-label { flex:1 1 0; }
+      .q-student-diagram { max-height:230px; }
       .login-wrapper { padding-top:1rem; padding-bottom:1rem; }
     }
 
@@ -602,7 +609,7 @@
         rq('I like to fix things and work with tools.\nകേടായ സാധനങ്ങൾ നന്നാക്കാനും ഉപകരണങ്ങൾ ഉപയോഗിക്കാനും എനിക്ക് ഇഷ്ടമാണ്.','R'),
         rq('I like to solve math and science problems.\nഗണിത-ശാസ്ത്ര പ്രശ്നങ്ങൾ പരിഹരിക്കാൻ എനിക്ക് ഇഷ്ടമാണ്.','I'),
         rq('I like to draw, paint, or design creative things.\nചിത്രങ്ങൾ വരയ്ക്കാനും സർഗാത്മകമായ കാര്യങ്ങൾ ചെയ്യാനും എനിക്ക് ഇഷ്ടമാണ്.','A'),
-        rq('I like tutoring or helping people with problems.\nമറ്റുള്ളവരെ പഠിപ്പിക്കാനും സഹായിക്കാനും എനിക്ക് ഇഷ്ടമാണ്.','S'),
+        rq('I like tutoring or helping people with problems.\nമറ്റുള്ളവരെ പഠിപ്പിക്കാനും സഹായിാനും എനിക്ക് ഇഷ്ടമാണ്.','S'),
         rq('I enjoy leading discussions and starting projects.\nചർച്ചകൾക്ക് നേതൃത്വം നൽകാൻ എനിക്ക് ഇഷ്ടമാണ്.','E'),
         rq('I am very organized and like keeping lists.\nകാര്യങ്ങൾ ക്രമമായും ചിട്ടയായും സൂക്ഷിക്കാൻ എനിക്ക് ഇഷ്ടമാണ്.','C') ] },
     feedback: { icon:'bi-chat-heart', name:'Feedback form', desc:'Star-style ratings and a comment box.',
@@ -685,18 +692,42 @@
   }
 
   function wizStep2(){
+    const hasMulti = W.cats && W.cats.length > 1;
     return `
+      <div class="card border-0 shadow-sm mb-3 border-start border-4 border-info" style="background:linear-gradient(135deg,#f0f9ff 0%,#ffffff 100%);">
+        <div class="card-body">
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div class="d-flex align-items-center gap-2">
+              <div class="bg-info-subtle text-info-emphasis rounded-circle d-inline-flex align-items-center justify-content-center flex-shrink-0" style="width:40px;height:40px;">
+                <i class="bi bi-diagram-3-fill fs-5"></i>
+              </div>
+              <div>
+                <div class="fw-bold text-dark d-flex align-items-center gap-2 flex-wrap">
+                  <span>Group questions into areas</span>
+                  <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">Optional</span>
+                  ${hasMulti ? `<span class="badge bg-primary">${W.cats.length} areas active</span>` : ''}
+                </div>
+                <div class="small text-muted">Define sections or categories first (e.g., RIASEC, Physics/Chemistry) so each area gets its own score.</div>
+              </div>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" data-bs-toggle="collapse" data-bs-target="#wizCatsCollapse" aria-expanded="${hasMulti ? 'true' : 'false'}">
+              <i class="bi bi-sliders2 me-1"></i>Configure Areas
+            </button>
+          </div>
+          <div class="collapse ${hasMulti ? 'show' : ''} mt-3 pt-3 border-top" id="wizCatsCollapse">
+            <div id="wizCats"></div>
+            <button type="button" class="btn btn-sm btn-primary fw-semibold mt-1" onclick="addCategoryRow()"><i class="bi bi-plus-lg me-1"></i>Add area</button>
+          </div>
+        </div>
+      </div>
+
       <div class="card border-0 shadow-sm mb-3"><div class="card-body">
         <div class="fw-bold mb-2">Add a question</div>
         <div class="row g-2">${Object.entries(QTYPES).map(([k,t]) => `
           <div class="col-6 col-md-3"><button class="btn btn-outline-primary w-100 addq-btn" onclick="addQuestion('${k}')"><i class="bi ${t.icon} me-1"></i><b>${t.en}</b></button></div>`).join('')}
         </div>
       </div></div>
-      <div id="wizQs"></div>
-      <details class="card border-0 shadow-sm mt-3"><summary class="card-body fw-bold" style="cursor:pointer">Advanced: group questions into areas (optional)</summary>
-        <div class="card-body pt-0"><p class="small text-muted">Useful for tests like RIASEC. Each area gets its own score in the results.</p>
-          <div id="wizCats"></div>
-          <button class="btn btn-sm btn-outline-primary" onclick="addCategoryRow()"><i class="bi bi-plus"></i> Add area</button></div></details>`;
+      <div id="wizQs"></div>`;
   }
 
   function renderWizCats(){
@@ -754,6 +785,22 @@
           <button class="btn btn-sm btn-link p-0" onclick="W.qs[${i}].options.push({label:'New option',points:0});renderWizQuestions()">+ Add option</button></div>`;
       }
       const cat = (multiCat && q.type !== 'text') ? `<select class="form-select form-select-sm" style="width:auto" onchange="W.qs[${i}].category=this.value">${W.cats.map(c => `<option value="${escapeHtml(c.code)}" ${q.category === c.code ? 'selected' : ''}>${escapeHtml(c.code)} ${escapeHtml(c.name)}</option>`).join('')}</select>` : '';
+      const imgUrl = getQuestionImageUrl(q);
+      const isUploading = !!q._uploading;
+      const diagramBlock = `
+        <div class="q-diagram-box">
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div class="small fw-semibold text-secondary"><i class="bi bi-image me-1 text-primary"></i>Diagram / Image <span class="text-muted fw-normal">(optional)</span></div>
+            <div class="d-flex gap-2 q-diagram-actions">
+              <label class="btn btn-sm ${imgUrl ? 'btn-outline-primary' : 'btn-outline-secondary'} q-upload-label mb-0 ${isUploading ? 'disabled' : ''}" for="qimg_${q.id}">
+                ${isUploading ? '<span class="spinner-border spinner-border-sm"></span>Uploading...' : `<i class="bi ${imgUrl ? 'bi-arrow-repeat' : 'bi-cloud-arrow-up'}"></i>${imgUrl ? 'Change' : 'Upload diagram'}`}
+              </label>
+              <input type="file" id="qimg_${q.id}" class="d-none" accept="image/*" ${isUploading ? 'disabled' : ''} onchange="handleQuestionImageSelect(${i}, this)">
+              ${imgUrl ? `<button type="button" class="btn btn-sm btn-outline-danger" onclick="removeQuestionImage(${i})" title="Remove diagram"><i class="bi bi-trash"></i> Remove</button>` : ''}
+            </div>
+          </div>
+          ${imgUrl ? `<div class="mt-2 text-center"><img src="${escapeHtml(imgUrl)}" alt="Question diagram" class="q-diagram-preview mx-auto" onerror="handleDriveImgFallback(this, '${escapeHtml(q.image_id || '')}')"></div>` : ''}
+        </div>`;
       return `
       <div class="q-builder-item" id="qb_${q.id}">
         <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
@@ -766,12 +813,99 @@
             <button class="btn btn-sm btn-outline-danger" title="Delete" onclick="delQuestion(${i})"><i class="bi bi-trash"></i></button>
           </div></div>
         <textarea class="form-control" rows="2" placeholder="Type the question (English and Malayalam both work)" oninput="W.qs[${i}].text=this.value">${escapeHtml(q.text)}</textarea>
+        ${diagramBlock}
         ${extra}
         <div class="form-check form-switch mt-2"><input class="form-check-input" type="checkbox" id="req_${i}" ${q.required !== false ? 'checked' : ''} onchange="W.qs[${i}].required=this.checked"><label class="form-check-label small" for="req_${i}">Must answer</label></div>
       </div>`;
     }).join('');
   }
   function setScale(i, v){ const s = SCALES[v]; if (s) { W.qs[i].minScale = s[0]; W.qs[i].maxScale = s[1]; } }
+
+  // ==================== QUESTION DIAGRAM UPLOAD ====================
+  function getQuestionImageUrl(q){
+    if (!q) return '';
+    if (q._previewDataUrl) return q._previewDataUrl;
+    if (q.image_id) return `https://drive.google.com/thumbnail?id=${encodeURIComponent(q.image_id)}&sz=w1200`;
+    return '';
+  }
+
+  function handleDriveImgFallback(img, imageId){
+    if (!imageId || img.dataset.fallbackTried) return;
+    img.dataset.fallbackTried = '1';
+    img.src = `https://drive.google.com/uc?export=view&id=${encodeURIComponent(imageId)}`;
+  }
+
+  function removeQuestionImage(i){
+    if (!W || !W.qs[i]) return;
+    delete W.qs[i].image_id;
+    delete W.qs[i].image_name;
+    delete W.qs[i]._previewDataUrl;
+    renderWizQuestions();
+  }
+
+  function compressImageToBase64(file, maxWidth = 1200, quality = 0.85){
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Could not read image file.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Invalid image file.'));
+        img.onload = () => {
+          let w = img.width, h = img.height;
+          if (w > maxWidth) { h = Math.round(h * (maxWidth / w)); w = maxWidth; }
+          const canvas = document.createElement('canvas');
+          canvas.width = w; canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          const mime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+          const dataUrl = canvas.toDataURL(mime, quality);
+          resolve({
+            dataUrl,
+            base64: dataUrl.split(',')[1],
+            mime,
+            name: file.name || ('q_img_' + Date.now() + (mime === 'image/png' ? '.png' : '.jpg'))
+          });
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleQuestionImageSelect(i, input){
+    const file = input && input.files && input.files[0];
+    if (!file || !W || !W.qs[i]) return;
+    if (!file.type.startsWith('image/')) { toast('Please select an image file', 'warning'); input.value = ''; return; }
+    W.qs[i]._uploading = true;
+    renderWizQuestions();
+    try {
+      const prepared = await compressImageToBase64(file);
+      W.qs[i]._previewDataUrl = prepared.dataUrl;
+      W.qs[i].image_name = prepared.name;
+      if (getGasUrl()) {
+        try {
+          const res = await api('uploadQuestionImage', {
+            file_base64: prepared.base64,
+            file_mime: prepared.mime,
+            file_name: prepared.name
+          });
+          if (res && res.image_id) {
+            W.qs[i].image_id = res.image_id;
+            toast('Diagram uploaded!', 'success');
+          }
+        } catch (uploadErr) {
+          toast('Saved locally for preview (Drive upload: ' + uploadErr.message + ')', 'warning');
+        }
+      } else {
+        toast('Diagram attached (local preview)', 'info');
+      }
+    } catch (err) {
+      toast(err.message, 'danger');
+    } finally {
+      if (W && W.qs[i]) W.qs[i]._uploading = false;
+      renderWizQuestions();
+    }
+  }
 
   function validateQuestions(){
     let first = null;
@@ -811,18 +945,53 @@
 
   async function saveWizard(){
     const btn = document.getElementById('wizSaveBtn'); btn.disabled = true;
+    const origBtnHtml = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Saving...';
     const id = W.id || ('ASM-' + Math.random().toString(36).substring(2, 8).toUpperCase());
-    const asm = { id, title:W.title.trim(), description:W.desc.trim(), showInstantResult:W.show, status:W.status || 'Active',
-                  createdAt:W.createdAt || new Date().toISOString(), categories:W.cats.filter(c => c.code), questions:W.qs };
+
     try {
-      if (getGasUrl()) await api('saveAssessment', asm);
+      // Ensure any pending local diagram image is uploaded to Drive first so base64 is never sent in saveAssessment
+      if (getGasUrl()) {
+        for (let i = 0; i < W.qs.length; i++) {
+          const q = W.qs[i];
+          if (q._previewDataUrl && !q.image_id) {
+            const parts = q._previewDataUrl.split(',');
+            const mimeMatch = parts[0].match(/data:(.*?);base64/);
+            const res = await api('uploadQuestionImage', {
+              file_base64: parts[1],
+              file_mime: mimeMatch ? mimeMatch[1] : 'image/png',
+              file_name: q.image_name || ('q_img_' + Date.now() + '.png')
+            });
+            if (res && res.image_id) q.image_id = res.image_id;
+          }
+        }
+      }
+
+      const cleanQuestions = W.qs.map(q => {
+        const copy = clone(q);
+        delete copy._uploading;
+        if (copy.image_id) delete copy._previewDataUrl;
+        return copy;
+      });
+      const asm = { id, title:W.title.trim(), description:W.desc.trim(), showInstantResult:W.show, status:W.status || 'Active',
+                    createdAt:W.createdAt || new Date().toISOString(), categories:W.cats.filter(c => c.code), questions:cleanQuestions };
+
+      if (getGasUrl()) {
+        const cloudAsm = clone(asm);
+        cloudAsm.questions.forEach(q => { delete q._previewDataUrl; });
+        await api('saveAssessment', cloudAsm);
+      }
       const list = getAssessments(), idx = list.findIndex(a => a.id === id);
       if (idx > -1) list[idx] = asm; else list.unshift(asm);
       setAssessments(list);
       toast('Saved!', 'success');
       const wasNew = !W.editing; navigate('admin');
       if (wasNew) setTimeout(() => openShareModal(id), 300);
-    } catch (err) { toast(err.message, 'danger'); btn.disabled = false; }
+    } catch (err) {
+      toast(err.message, 'danger');
+      btn.disabled = false;
+      btn.innerHTML = origBtnHtml;
+    }
   }
 
   // ==================== SCORING ====================
@@ -865,7 +1034,9 @@
     } else {
       input = `<div class="mt-3"><textarea class="form-control" name="${nm}" rows="2" placeholder="Write your answer" ${req} ${dis} ${preview ? '' : 'oninput="updateTakeProgress()"'}></textarea></div>`;
     }
-    return `<div class="question-card" data-qid="${escapeHtml(q.id)}"><div class="q-text"><span class="text-primary me-1">${idx + 1}.</span>${escapeHtml(q.text)} ${q.required !== false ? '<span class="text-danger">*</span>' : ''}</div>${input}</div>`;
+    const imgUrl = getQuestionImageUrl(q);
+    const diagramHtml = imgUrl ? `<div class="mt-2"><img src="${escapeHtml(imgUrl)}" alt="Question ${idx + 1} diagram" class="q-student-diagram" loading="lazy" onerror="handleDriveImgFallback(this, '${escapeHtml(q.image_id || '')}')"></div>` : '';
+    return `<div class="question-card" data-qid="${escapeHtml(q.id)}"><div class="q-text"><span class="text-primary me-1">${idx + 1}.</span>${escapeHtml(q.text)} ${q.required !== false ? '<span class="text-danger">*</span>' : ''}</div>${diagramHtml}${input}</div>`;
   }
 
   async function openTakeAssessment(id){
@@ -1043,7 +1214,11 @@
     const r = filteredReportResponses[i]; if (!r) return;
     studentModalTitle.textContent = `${r.name} (${r.className})`;
     const cats = Object.entries(r.categoryScores || {}).map(([k,v]) => `<div class="col-4 col-md-2"><div class="p-2 border rounded text-center bg-light"><div class="small fw-bold text-muted">${escapeHtml(k)}</div><div class="fs-5 fw-bold text-primary">${v}</div></div></div>`).join('');
-    const rows = (currentReportAsm.questions || []).map((q,j) => `<tr><td class="small" style="white-space:pre-line">${j + 1}. ${escapeHtml(q.text)}</td><td class="fw-bold text-primary">${escapeHtml((r.answers || {})[q.id] ?? '-')}</td></tr>`).join('');
+    const rows = (currentReportAsm.questions || []).map((q,j) => {
+      const imgUrl = getQuestionImageUrl(q);
+      const imgTag = imgUrl ? `<div class="mt-1"><img src="${escapeHtml(imgUrl)}" alt="Diagram" style="max-height:90px;border-radius:.4rem;border:1px solid #e2e8f0;" onerror="handleDriveImgFallback(this, '${escapeHtml(q.image_id || '')}')"></div>` : '';
+      return `<tr><td class="small" style="white-space:pre-line">${j + 1}. ${escapeHtml(q.text)}${imgTag}</td><td class="fw-bold text-primary">${escapeHtml((r.answers || {})[q.id] ?? '-')}</td></tr>`;
+    }).join('');
     studentModalBody.innerHTML = `<div class="mb-3"><b>Age:</b> ${escapeHtml(r.age)} &nbsp; <b>Gender:</b> ${escapeHtml(r.gender)} &nbsp; <b>Date:</b> ${escapeHtml(r.date)}</div>
       <div class="mb-3"><b>Total:</b> ${r.totalScore} &nbsp; <b>Top areas:</b> <span class="badge bg-primary">${escapeHtml(r.topTraits)}</span></div>
       <div class="row g-2 mb-4">${cats}</div><h6 class="fw-bold">Answers</h6><table class="table table-sm table-bordered"><tbody>${rows}</tbody></table>`;
@@ -1055,7 +1230,7 @@
     const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`, cats = (currentReportAsm.categories || []).map(c => c.code);
     const head = ['Name','Age','Gender','Class','Date',...cats,'TotalScore','TopTraits'];
     const rows = filteredReportResponses.map(r => [q(r.name), q(r.age), q(r.gender), q(r.className), q(r.date), ...cats.map(c => (r.categoryScores || {})[c] ?? 0), r.totalScore, q(r.topTraits)]);
-    const blob = new Blob(['﻿' + [head.join(','), ...rows.map(x => x.join(','))].join('\n')], { type:'text/csv;charset=utf-8;' });
+    const blob = new Blob(['\ufeff' + [head.join(','), ...rows.map(x => x.join(','))].join('\n')], { type:'text/csv;charset=utf-8;' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${currentReportAsm.id}_Results.csv`; a.click();
   }
 
